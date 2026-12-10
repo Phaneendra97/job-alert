@@ -2,6 +2,150 @@
 
 ## How to Use
 
+### Amazon job search
+
+Amazon A to Z is included in the regular scraper run. It collects every results
+page for technical and non-technical Project/Program/Product Management jobs
+in San Francisco or Sunnyvale, California, with the site's Less than 1 year
+and 1–3 years industry experience filters. Amazon's experience filters can
+still return listings whose qualifications ask for more experience.
+
+The shared title filter in `utils.py` also applies to Amazon results before
+database insertion and email alerts. To check Amazon collection alone without
+writing to the database or sending email:
+
+```bash
+python -c "from scrapers.amazon import fetch_jobs; print(fetch_jobs())"
+```
+
+### HiringCafe job search
+
+HiringCafe is included with the supplied classic-search filters: within 60 miles
+of San Jose, fetched in the past two days, 0–3 years of experience, no security
+clearance, and the supplied keyword and job-title queries. Results retain their
+actual employers, and alerts are grouped by employer. The shared title filter
+also applies.
+
+Run the scraper alone without database writes or emails:
+
+```bash
+python scrapers/hiringcafe.py
+```
+
+The scraper fetches the classic search with `curl_cffi`, which uses
+browser-compatible HTTP and TLS settings to address the HTTP 403 returned to
+ordinary requests and headless Chromium. It reads the page's embedded results,
+checks that the original filters were preserved, and follows every results page.
+Job links point directly to the employer's application page. No HiringCafe MCP,
+account, API key, or external scraping service is used.
+
+Direct execution was verified against the live classic search and returned three
+jobs. HTTP errors and unexpected page data raise errors for the pipeline to log.
+
+### Google Jobs search
+
+The Google Jobs aggregator search for project manager jobs since yesterday near
+San Jose is disabled. Direct collection from this environment returns Google's
+unusual-traffic challenge rather than job listings. No external search service
+is configured. The separate Google careers scraper remains enabled.
+
+### Jobright
+
+Jobright reads its credentials from Supabase Vault on each run.
+The scraper signs in using the account's existing password and reads its
+recommendations with the saved account preferences. It does not edit filters,
+like jobs, submit applications, or use paid job-search services. Pagination is
+followed until the feed is empty, and the normal title filter applies before
+database insertion and emails. Daily reports show this source as `Jobright`.
+Links use Jobright's supplied employer/application URL, falling back to the
+original posting URL. Some original postings are on another job board, such as
+LinkedIn. The Jobright detail page is used only if no valid external URL is
+available. Job IDs stay unchanged, so switching URLs does not create new jobs.
+
+The Vault secret is named `jobright_credentials` and contains this JSON structure:
+
+```json
+{"email": "your_account_email", "password": "your_account_password"}
+```
+
+Migration `003_jobright_vault.sql` creates a fixed-name
+`get_jobright_credentials()` function that only the backend service role can
+execute. It returns this secret only; callers cannot request other Vault secrets.
+Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in the Render environment.
+Jobright credentials are no longer read from environment variables. Update the
+named secret in Supabase Vault to rotate the login details.
+
+Passwords are encrypted in Vault and are not stored in `app_config` or job
+records. Credentials are decrypted only for the backend request; credentials and
+session cookies remain in memory for that run. Vault, authentication and request
+failures trigger developer alerts without including secret values. A failed
+login is never treated as an empty job search.
+
+Run collection alone, without database writes or emails:
+
+```bash
+python scrapers/jobright.py
+```
+
+### Developer alerts and daily reports
+
+`app_config` stores the developer email (`phaneendra1997@gmail.com`), report
+timezone (`America/Los_Angeles`), and when delivery tracking began. Update this
+single row in Supabase to change the recipient or timezone. These tables are
+restricted to the backend key; anonymous clients cannot read or change them.
+
+Every handled scraper, database, browser setup, or email failure triggers a
+developer email. If database logging fails, email is still attempted. If SMTP
+itself is unavailable, the failure is logged and printed; email cannot be
+delivered through a broken SMTP service. The configured developer address above
+is also the fallback if the config cannot be loaded.
+
+The existing hourly run sends the previous day's report on its first run after
+midnight Pacific. A database claim prevents overlapping runs from sending the
+same report simultaneously. Missed reports are caught up on subsequent runs.
+The format is:
+
+```text
+LinkedIn project manager: 12
+Hiring cafe: 3
+Amazon: 0
+
+Total: 15
+```
+
+Counts represent jobs successfully emailed, grouped by source/search rather than
+employer, and count a job once per batch regardless of how many recipients it
+has. Failure alerts and report emails do not contribute to job counts. Tracking
+starts with this migration; the first day may be partial. Existing jobs are
+marked handled so the migration does not resend the database. New jobs whose
+email fails stay pending and are retried by later runs.
+
+SMTP and database writes cannot be committed atomically. If a process stops
+after SMTP accepts an email but before recording success, a retry can resend it.
+
+For a new environment, apply the migration once:
+
+```bash
+pip install 'psycopg[binary]'
+python apply_migrations.py
+```
+
+The migration uses `DATABASE_URL` if set, otherwise `SUPABASE_URL` and
+`DB_PASSWORD` for the direct Postgres connection. IPv4-only environments should
+use the database connection string from Supabase's Connect panel.
+
+Set `SUPABASE_SERVICE_ROLE_KEY` to a Supabase backend secret (`sb_secret_...`) or
+legacy service-role key in both the local `.env` and the Render cron job's
+environment. Keep it private. Deploy the updated requirements and code; the
+existing hourly schedule can stay unchanged. No Codex automation is required.
+
+Verification:
+
+```bash
+python -m unittest discover -s tests -v
+python tests/verify_reporting_db.py  # optional live checks; fixtures roll back
+```
+
 ### Contributing
 - Fork the repository or create a new branch.
 - Add more companies to the scraper if needed.
@@ -53,6 +197,7 @@ To run these queries:
     ```env
     SUPABASE_URL=urlfordb
     SUPABASE_KEY=keeyyy
+    SUPABASE_SERVICE_ROLE_KEY=backend_secret_key
     DB_PASSWORD=pass
     EMAIL_ADDRESS=sender-email@gmail.com
     EMAIL_PASSWORD=your_app_email_password  # Refer: https://support.google.com/mail/answer/185833?hl=en

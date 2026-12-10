@@ -44,10 +44,12 @@ def fetch_jobs():
 
         try:
             page.wait_for_selector('li.lLd3Je a[href*="jobs/results/"]', timeout=20000)
-        except Exception:
-            print("❌ No Google job cards found")
+        except Exception as error:
+            empty = re.search(r"no jobs found|your search did not match any jobs", page.locator("body").inner_text(), re.I)
             browser.close()
-            return []
+            if empty:
+                return []
+            raise RuntimeError("Google job search did not load job cards or an empty-results message") from error
 
         cards = page.eval_on_selector_all("li.lLd3Je", CARD_JS)
         browser.close()

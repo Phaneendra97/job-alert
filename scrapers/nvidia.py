@@ -6,6 +6,7 @@ NVIDIA_URL = "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite?loca
 def fetch_jobs():
     jobs = []
     job_response_json = {}
+    response_errors = []
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -25,6 +26,7 @@ def fetch_jobs():
                     job_response_json = json_data
                     print(f"✅ Captured job response with {len(json_data.get('jobPostings', []))} jobs")
                 except Exception as e:
+                    response_errors.append(str(e))
                     print(f"⚠️ Failed to parse NVIDIA JSON: {e}")
 
         page.on("response", handle_response)
@@ -33,6 +35,12 @@ def fetch_jobs():
         # Let network settle and trigger filters
         page.wait_for_timeout(7000)
         browser.close()
+
+    if response_errors:
+        raise RuntimeError("Nvidia job response parsing failed: " + "; ".join(response_errors))
+
+    if "jobPostings" not in job_response_json:
+        raise RuntimeError("No valid job search response captured from NVIDIA")
 
     # Parse jobs
     for job in job_response_json.get("jobPostings", []):

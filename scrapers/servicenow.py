@@ -22,9 +22,11 @@ def fetch_jobs():
             page.goto(JOBS_URL, timeout=60000)
             page.wait_for_selector("#js-job-search-results .card.card-job", timeout=60000)
         except Exception as e:
-            print(f"❌ ServiceNow scraper failed: {e}")
+            empty = "no jobs found" in page.locator("body").inner_text().lower()
             browser.close()
-            return []
+            if empty:
+                return []
+            raise RuntimeError(f"ServiceNow scraper failed: {e}") from e
 
         page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
         page.wait_for_timeout(3000)

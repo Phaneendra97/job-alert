@@ -46,8 +46,7 @@ def fetch_jobs():
             if start >= data.get("count", 0) or not page_positions:
                 break
     except Exception as e:
-        print(f"❌ PayPal scraper failed: {e}")
-        return []
+        raise RuntimeError(f"PayPal scraper failed: {e}") from e
 
     for job in positions:
         job_id = job.get("atsJobId") or job.get("displayJobId") or job.get("id")

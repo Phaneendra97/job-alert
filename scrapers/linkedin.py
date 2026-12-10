@@ -46,7 +46,7 @@ def fetch_linkedin_jobs(url: str, source: str):
         if not found:
             print(f"⚠️ Job list container not found for {source} (Timeout).")
             browser.close()
-            return []
+            raise RuntimeError(f"Job list container not found for {source} (Timeout)")
 
         container_selector = "ul.jobs-search__results-list"
         previous_height = 0

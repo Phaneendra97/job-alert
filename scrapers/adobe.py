@@ -20,6 +20,7 @@ def fetch_jobs():
         page.on("response", lambda response: None)  # dummy init
 
         job_response_json = {}
+        response_errors = []
 
         # Listen for /widgets JSON POST
         def handle_response(response):
@@ -34,6 +35,7 @@ def fetch_jobs():
                             print(f"✅ Found jobs in eagerLoadRefineSearch: {len(job_data['jobs'])} jobs")
                             job_response_json = job_data
                 except Exception as e:
+                    response_errors.append(str(e))
                     print(f"⚠️ Failed to parse JSON: {e}")
 
         page.on("response", handle_response)
@@ -68,9 +70,11 @@ def fetch_jobs():
 
         browser.close()
 
+    if response_errors:
+        raise RuntimeError("Adobe job response parsing failed: " + "; ".join(response_errors))
+
     if not job_response_json:
-        print("❌ No jobs captured from Adobe /widgets")
-        return []
+        raise RuntimeError("No job search response captured from Adobe /widgets")
 
     for job in job_response_json.get("jobs", []):
         job_id = job.get("jobId") or job.get("reqId")

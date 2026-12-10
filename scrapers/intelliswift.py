@@ -68,8 +68,7 @@ def fetch_jobs():
 
     token = re.search(r'name="csrf-token" content="([^"]+)"', page.text)
     if not token:
-        print("❌ Intelliswift CSRF token not found (page may be blocked)")
-        return []
+        raise RuntimeError("Intelliswift CSRF token not found (page may be blocked)")
     token = token.group(1)
 
     seen = set()
