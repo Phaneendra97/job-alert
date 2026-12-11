@@ -1,7 +1,30 @@
+import json
 from playwright.sync_api import sync_playwright
 from utils import extract_company_from_url
 
 ADOBE_URL = "https://careers.adobe.com/us/en/search-results?ak=1iykjkdv3glys"
+
+
+def _is_sorted_search_response(response):
+    request = response.request
+    if "/widgets" not in response.url or request.method != "POST":
+        return False
+    try:
+        body = json.loads(request.post_data or "{}")
+    except (ValueError, TypeError):
+        return False
+    return (isinstance(body, dict) and body.get("ddoKey") == "eagerLoadRefineSearch"
+            and body.get("sortBy") == "Most recent")
+
+
+def _parse_search_response(payload):
+    if not isinstance(payload, dict):
+        raise RuntimeError("Adobe returned invalid search data")
+    wrapper = payload.get("eagerLoadRefineSearch")
+    data = wrapper.get("data") if isinstance(wrapper, dict) else None
+    if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
+        raise RuntimeError("Adobe returned no recognizable search results")
+    return data
 
 def fetch_jobs():
     jobs = []
@@ -16,65 +39,41 @@ def fetch_jobs():
         )
         page = context.new_page()
 
-        print("🌐 Navigating to Adobe job search...")
-        page.on("response", lambda response: None)  # dummy init
+        try:
+            print("🌐 Navigating to Adobe job search...")
+            # Visit the Adobe job search page
+            page.goto(ADOBE_URL, timeout=60000)
 
-        job_response_json = {}
-        response_errors = []
+            # Wait for the dropdown to be visible
+            page.wait_for_selector("select#sortselect", timeout=15000)
 
-        # Listen for /widgets JSON POST
-        def handle_response(response):
-            nonlocal job_response_json
-            if "/widgets" in response.url and response.request.method == "POST":
-                try:
-                    json_data = response.json()
-                    # ✅ Look specifically for eagerLoadRefineSearch.jobs
-                    if "eagerLoadRefineSearch" in json_data:
-                        job_data = json_data["eagerLoadRefineSearch"]["data"]
-                        if "jobs" in job_data:
-                            print(f"✅ Found jobs in eagerLoadRefineSearch: {len(job_data['jobs'])} jobs")
-                            job_response_json = job_data
-                except Exception as e:
-                    response_errors.append(str(e))
-                    print(f"⚠️ Failed to parse JSON: {e}")
+            # Change sort to "Most recent"
+            print("🔀 Switching sort to 'Most recent'...")
+            with page.expect_response(_is_sorted_search_response, timeout=30000) as pending:
+                page.select_option("select#sortselect", label="Most recent")
+            response = pending.value
+            if response.status != 200:
+                raise RuntimeError(f"Adobe job search returned HTTP {response.status}")
+            job_response_json = _parse_search_response(response.json())
+            # The required response body is now read while the browser is alive.
+            page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
 
-        page.on("response", handle_response)
-        # Visit the Adobe job search page
-        page.goto(ADOBE_URL, timeout=60000)
+            # Grab the canonical careers.adobe.com job links rendered on the page,
+            # keyed by job id, so we can send/store those instead of the Workday applyUrl.
+            job_links = {}
+            hrefs = page.eval_on_selector_all('a[href*="/job/"]', "els => els.map(e => e.href)")
+            for href in hrefs:
+                marker = "/job/"
+                idx = href.find(marker)
+                if idx == -1:
+                    continue
+                rest = href[idx + len(marker):]
+                job_id = rest.split("/")[0]
+                if job_id:
+                    job_links[job_id] = href
 
-        # Wait for the dropdown to be visible
-        page.wait_for_selector("select#sortselect", timeout=15000)
-
-        # Change sort to "Most recent"
-        print("🔀 Switching sort to 'Most recent'...")
-        page.select_option("select#sortselect", label="Most recent")
-        selected = page.eval_on_selector("select#sortselect", "el => el.value")
-        print(f"🧪 Sort value selected: {selected}")
-        # Give time for request + render
-        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-        page.wait_for_timeout(8000)
-
-        # Grab the canonical careers.adobe.com job links rendered on the page,
-        # keyed by job id, so we can send/store those instead of the Workday applyUrl.
-        job_links = {}
-        hrefs = page.eval_on_selector_all('a[href*="/job/"]', "els => els.map(e => e.href)")
-        for href in hrefs:
-            marker = "/job/"
-            idx = href.find(marker)
-            if idx == -1:
-                continue
-            rest = href[idx + len(marker):]
-            job_id = rest.split("/")[0]
-            if job_id:
-                job_links[job_id] = href
-
-        browser.close()
-
-    if response_errors:
-        raise RuntimeError("Adobe job response parsing failed: " + "; ".join(response_errors))
-
-    if not job_response_json:
-        raise RuntimeError("No job search response captured from Adobe /widgets")
+        finally:
+            browser.close()
 
     for job in job_response_json.get("jobs", []):
         job_id = job.get("jobId") or job.get("reqId")
