@@ -1,6 +1,12 @@
 from playwright.sync_api import sync_playwright
 from utils import extract_company_from_url
 import time
+from urllib.parse import urlparse
+
+
+class LinkedInSearchSkipped(RuntimeError):
+    """LinkedIn denied guest access; try again on the next scheduled run."""
+
 
 def fetch_linkedin_jobs(url: str, source: str):
     jobs = []
@@ -20,7 +26,18 @@ def fetch_linkedin_jobs(url: str, source: str):
         page = context.new_page()
         print(f"🌐 Navigating to {source} job search page...")
 
-        page.goto(url, timeout=60000)
+        response = page.goto(url, timeout=60000)
+        status = response.status if response is not None else None
+        path = urlparse(page.url).path.rstrip("/")
+        if status in (403, 429, 999):
+            browser.close()
+            raise LinkedInSearchSkipped(f"LinkedIn access blocked (HTTP {status}) for {source}")
+        if response is not None and response.status >= 400:
+            browser.close()
+            raise RuntimeError(f"LinkedIn search blocked or unavailable (HTTP {status}) for {source}")
+        if path in ("", "/login", "/uas/login") or path.startswith(("/authwall", "/checkpoint")):
+            browser.close()
+            raise LinkedInSearchSkipped(f"LinkedIn redirected to a sign-in or access-check page for {source}")
 
         print(f"⏳ Waiting for job list or 'No matching jobs found' text...")
         found = False
@@ -45,8 +62,12 @@ def fetch_linkedin_jobs(url: str, source: str):
 
         if not found:
             print(f"⚠️ Job list container not found for {source} (Timeout).")
+            final_url = page.url.split("?")[0]
+            page_title = page.title()
             browser.close()
-            raise RuntimeError(f"Job list container not found for {source} (Timeout)")
+            if any(text in page_title.lower() for text in ("security verification", "security check", "just a moment")):
+                raise LinkedInSearchSkipped(f"LinkedIn security check prevented results for {source}")
+            raise RuntimeError(f"Job list container not found for {source} (Timeout; page={final_url}; title={page_title})")
 
         container_selector = "ul.jobs-search__results-list"
         previous_height = 0

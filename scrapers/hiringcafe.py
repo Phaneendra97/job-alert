@@ -1,9 +1,14 @@
 """Collect HiringCafe classic results with the saved search filters intact."""
 import json
+import os
+import sys
 from html.parser import HTMLParser
-from urllib.parse import urlencode, urlparse
+from pathlib import Path
+from urllib.parse import urlencode, urlparse, urljoin
 
-from curl_cffi import requests
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scrapers.firecrawl_client import FirecrawlClient
 
 SEARCH_STATE = {
     "locations": [
@@ -119,7 +124,8 @@ def _parse_hits(hits):
         company = (hit.get("attributed_org") or {}).get("name") or processed.get("company_name")
         location = processed.get("formatted_workplace_location")
         job_id = hit.get("requisition_id")
-        url = hit.get("apply_url") or ""
+        raw_url = hit.get("apply_url") or ""
+        url = urljoin(BASE_URL, raw_url) if raw_url else ""
         parsed_url = urlparse(url)
         if not all((title, company, location, job_id)) or parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
             raise ValueError("HiringCafe job missing title, employer, location, ID or application URL")
@@ -137,17 +143,17 @@ def fetch_jobs(search_state=None):
     state = SEARCH_STATE if search_state is None else search_state
     jobs = {}
     page_number = 0
-    # Keep connections and cookies within this run. Browser-compatible TLS and
-    # HTTP headers avoid the 403 returned to requests and headless Chromium.
-    with requests.Session() as session:
+    with FirecrawlClient() as client:
+        max_pages = int(os.environ.get("HIRINGCAFE_MAX_PAGES", "10"))
+        if max_pages < 1:
+            raise ValueError("HIRINGCAFE_MAX_PAGES must be positive")
         while True:
-            response = session.get(
-                BASE_URL,
-                params={"searchState": json.dumps(state, separators=(",", ":")), "page": page_number},
-                impersonate="chrome", timeout=45,
-            )
-            response.raise_for_status()
-            props = _parse_page(response.text, state, page_number)
+            if page_number >= max_pages:
+                raise RuntimeError("HiringCafe exceeded HIRINGCAFE_MAX_PAGES; refusing partial results")
+            url = BASE_URL + "?" + urlencode({
+                "searchState": json.dumps(state, separators=(",", ":")), "page": page_number,
+            })
+            props = _parse_page(client.scrape_html(url), state, page_number)
             batch = _parse_hits(props["ssrHits"])
             previous_count = len(jobs)
             for job in batch:

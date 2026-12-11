@@ -40,7 +40,7 @@ def send_job_alert_email(new_jobs, company):
 
 def send_failure_email(dev_email, source, error):
     details = str(error)
-    for key in ("EMAIL_PASSWORD", "SUPABASE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "DB_PASSWORD", "DATABASE_URL", "JOBRIGHT_PASSWORD"):
+    for key in ("EMAIL_PASSWORD", "SUPABASE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "DB_PASSWORD", "DATABASE_URL", "JOBRIGHT_PASSWORD", "FIRECRAWL_API_KEY", "RENDER_API_KEY"):
         secret = os.environ.get(key)
         if secret:
             details = details.replace(secret, "[redacted]")

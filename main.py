@@ -30,7 +30,7 @@ from scrapers.intelliswift import fetch_jobs as fetch_intelliswift_jobs
 from scrapers.nvidia import fetch_jobs as fetch_nvidia_jobs
 from scrapers.paypal import fetch_jobs as fetch_paypal_jobs
 from scrapers.uber import fetch_jobs as fetch_uber_jobs
-from scrapers.linkedin import fetch_linkedin_jobs
+from scrapers.linkedin import fetch_linkedin_jobs, LinkedInSearchSkipped
 
 SCRAPERS = [
     ("servicenow_site", fetch_servicenow_jobs),
@@ -78,6 +78,8 @@ def main():
                 groups.setdefault(job["company"], []).append(job)
             for company, company_jobs in groups.items():
                 insert_new_jobs(company_jobs, source, company)
+        except LinkedInSearchSkipped as reason:
+            print(f"Skipped {source}: {reason}; will retry next scheduled run")
         except Exception as error:
             notify_failure(source, error, failure_config)
 

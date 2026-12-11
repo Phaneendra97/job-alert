@@ -85,6 +85,23 @@ class EmailTests(unittest.TestCase):
 
 
 class PipelineTests(unittest.TestCase):
+    def test_linkedin_access_skip_does_not_notify_failure_and_still_retries_pending_email(self):
+        from scrapers.linkedin import LinkedInSearchSkipped
+        scope = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'main.py'))
+        state = scope['main'].__globals__
+        job = {'id': 'pending', 'title': 'Program Manager', 'source': 'linkedin_program_manager',
+               'company': 'Example', 'location': 'CA', 'url': 'https://example.com'}
+        state.update(SCRAPERS=[('linkedin_program_manager', Mock(side_effect=LinkedInSearchSkipped('HTTP 429')))],
+                     load_config=Mock(return_value=CONFIG), send_due_daily_reports=Mock(),
+                     ensure_playwright_browser_installed=Mock(), get_pending_jobs=Mock(return_value=[job]),
+                     insert_new_jobs=Mock(), send_job_alert_email=Mock(),
+                     record_job_email_delivery=Mock(), notify_failure=Mock())
+        scope['main']()
+        state['notify_failure'].assert_not_called()
+        state['insert_new_jobs'].assert_not_called()
+        state['send_job_alert_email'].assert_called_once_with([job], 'Example')
+        state['record_job_email_delivery'].assert_called_once_with([job], 'linkedin_program_manager', 'Example')
+
     def test_failed_email_is_not_counted_and_next_company_still_runs(self):
         scope = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'main.py'))
         state = scope['main'].__globals__

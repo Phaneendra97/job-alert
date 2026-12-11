@@ -32,15 +32,18 @@ Run the scraper alone without database writes or emails:
 python scrapers/hiringcafe.py
 ```
 
-The scraper fetches the classic search with `curl_cffi`, which uses
-browser-compatible HTTP and TLS settings to address the HTTP 403 returned to
-ordinary requests and headless Chromium. It reads the page's embedded results,
-checks that the original filters were preserved, and follows every results page.
-Job links point directly to the employer's application page. No HiringCafe MCP,
-account, API key, or external scraping service is used.
+The scraper uses Firecrawl's REST API with enhanced proxies to retrieve the
+classic search's raw HTML. Set `FIRECRAWL_API_KEY` in the local `.env` and on
+Render. No MCP connection or HiringCafe account is needed. It validates the
+original filters and pagination against the embedded search data before returning
+jobs. Application links can be direct employer URLs or HiringCafe's application
+redirects.
 
-Direct execution was verified against the live classic search and returned three
-jobs. HTTP errors and unexpected page data raise errors for the pipeline to log.
+Each results page makes one Firecrawl scrape request, with no automatic retries.
+`HIRINGCAFE_MAX_PAGES` defaults to 10 to bound requests per run; exceeding this
+limit raises an error rather than returning incomplete results. HTTP errors,
+security-check pages, missing HTML and altered filters also raise errors for
+monitoring. Requests use fresh results (`maxAge=0`) and disable cache storage.
 
 ### Google Jobs search
 
@@ -142,8 +145,10 @@ existing hourly schedule can stay unchanged. No Codex automation is required.
 Verification:
 
 ```bash
+python -m playwright install chromium  # ServiceNow HTML parsing tests use Chromium
 python -m unittest discover -s tests -v
 python tests/verify_reporting_db.py  # optional live checks; fixtures roll back
+python diagnose_hiringcafe.py  # run on Render to compare Chrome fingerprints; no DB writes or emails
 ```
 
 ### Contributing
@@ -202,6 +207,7 @@ To run these queries:
     EMAIL_ADDRESS=sender-email@gmail.com
     EMAIL_PASSWORD=your_app_email_password  # Refer: https://support.google.com/mail/answer/185833?hl=en
     EMAIL_RECIPIENT=email@gmail.com,yashumohan02@gmail.com  # Defaults to sender
+    FIRECRAWL_API_KEY=your_firecrawl_api_key  # HiringCafe only
     ```
 
 ### Deploying on Render.com
