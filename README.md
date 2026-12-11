@@ -18,6 +18,15 @@ writing to the database or sending email:
 python -c "from scrapers.amazon import fetch_jobs; print(fetch_jobs())"
 ```
 
+### NVIDIA job search
+
+NVIDIA uses Workday's public search endpoint with the saved filters and collects
+all result pages. Requests for subsequent pages are spaced three seconds apart.
+An HTTP 429 permits one retry per run, waiting at least 30 seconds and honoring
+`Retry-After` up to 60 seconds. Longer requested waits defer to the next scheduled
+run. A persistent block raises a descriptive error with the page offset and
+collected count; incomplete results are never returned as a successful scrape.
+
 ### HiringCafe job search
 
 HiringCafe is included with the supplied classic-search filters: within 60 miles
