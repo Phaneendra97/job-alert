@@ -4,7 +4,8 @@ from email.utils import format_datetime
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 
-from scrapers.nvidia import NVIDIA_URL, fetch_jobs, _retry_delay
+from scrapers.nvidia import NVIDIA_URL, _fetch_direct as fetch_jobs, _retry_delay, _fetch_firecrawl
+from scrapers.nvidia import fetch_jobs as fetch_with_fallback
 
 
 def posting(job_id):
@@ -103,6 +104,61 @@ class NvidiaTests(unittest.TestCase):
         clock.now.return_value = datetime(2026, 12, 11, 18, 0, tzinfo=timezone.utc)
         retry_at = datetime(2026, 12, 11, 18, 0, 45, tzinfo=timezone.utc)
         self.assertEqual(_retry_delay(Mock(headers={'Retry-After': format_datetime(retry_at)})), 45)
+
+
+def fallback_result(pages):
+    return {'ok': True, 'query': {'appliedFacets': parse_qs(urlparse(NVIDIA_URL).query),
+                                'limit': 20, 'searchText': ''}, 'pages': pages}
+
+
+class NvidiaFallbackTests(unittest.TestCase):
+    @patch('scrapers.nvidia._fetch_firecrawl')
+    @patch('scrapers.nvidia._fetch_direct', return_value=[])
+    def test_successful_empty_direct_search_does_not_spend_firecrawl_credits(self, direct, fallback):
+        self.assertEqual(fetch_with_fallback(), [])
+        direct.assert_called_once()
+        fallback.assert_not_called()
+
+    @patch('scrapers.nvidia._fetch_firecrawl', return_value=[{'id': 'JR2'}])
+    @patch('scrapers.nvidia._fetch_direct', side_effect=RuntimeError('HTTP 429 at offset 20'))
+    def test_failed_direct_search_uses_fallback_once(self, direct, fallback):
+        self.assertEqual(fetch_with_fallback(), [{'id': 'JR2'}])
+        direct.assert_called_once()
+        fallback.assert_called_once()
+
+    @patch('scrapers.nvidia._fetch_firecrawl', side_effect=RuntimeError('Firecrawl API returned HTTP 402'))
+    @patch('scrapers.nvidia._fetch_direct', side_effect=RuntimeError('HTTP 429'))
+    def test_both_failures_remain_reportable(self, direct, fallback):
+        with self.assertRaisesRegex(RuntimeError, 'direct scrape failed: HTTP 429;.*HTTP 402'):
+            fetch_with_fallback()
+        fallback.assert_called_once()
+
+    @patch('scrapers.nvidia.FirecrawlClient')
+    def test_remote_pages_use_shared_job_ids_and_zero_subsequent_workday_totals(self, client_class):
+        client = client_class.return_value.__enter__.return_value
+        client.execute_javascript.return_value = fallback_result([
+            {'offset': 0, 'payload': {'total': 2, 'jobPostings': [posting('JR1')]}},
+            {'offset': 1, 'payload': {'total': 0, 'jobPostings': [posting('JR2')]}},
+        ])
+        jobs = _fetch_firecrawl()
+        self.assertEqual([j['id'] for j in jobs], ['JR1', 'JR2'])
+        self.assertEqual(jobs[0]['source'], 'nvidia_site')
+        self.assertEqual(client.execute_javascript.call_args.args[0], NVIDIA_URL)
+        client.execute_javascript.assert_called_once()
+
+    @patch('scrapers.nvidia.FirecrawlClient')
+    def test_partial_repeated_and_altered_query_results_are_rejected(self, client_class):
+        client = client_class.return_value.__enter__.return_value
+        partial = fallback_result([{'offset': 0, 'payload': {'total': 2, 'jobPostings': [posting('JR1')]}}])
+        repeated = fallback_result([
+            {'offset': 0, 'payload': {'total': 2, 'jobPostings': [posting('JR1')]}},
+            {'offset': 1, 'payload': {'total': 0, 'jobPostings': [posting('JR1')]}},
+        ])
+        altered = {**partial, 'query': {}}
+        for result in (partial, repeated, altered, {'ok': False, 'status': 429}):
+            client.execute_javascript.return_value = result
+            with self.assertRaises(RuntimeError):
+                _fetch_firecrawl()
 
 
 if __name__ == '__main__':

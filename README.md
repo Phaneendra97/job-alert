@@ -23,9 +23,17 @@ python -c "from scrapers.amazon import fetch_jobs; print(fetch_jobs())"
 NVIDIA uses Workday's public search endpoint with the saved filters and collects
 all result pages. Requests for subsequent pages are spaced three seconds apart.
 An HTTP 429 permits one retry per run, waiting at least 30 seconds and honoring
-`Retry-After` up to 60 seconds. Longer requested waits defer to the next scheduled
-run. A persistent block raises a descriptive error with the page offset and
-collected count; incomplete results are never returned as a successful scrape.
+`Retry-After` up to 60 seconds. Longer requested waits end the direct attempt.
+If direct collection fails, Firecrawl runs the same filtered Workday query from
+the first page using an enhanced proxy. Set `FIRECRAWL_API_KEY` locally and on
+Render. Successful direct searches do not use Firecrawl credits.
+
+The fallback makes one Firecrawl scrape request with JavaScript actions, spaced
+page requests, and a maximum of 10 result pages. It preserves job IDs and employer
+links, verifies the filters and complete result count, and never combines partial
+direct results with fallback results. A recovered run succeeds normally; if both
+paths fail, monitoring receives the error. Incomplete results are never returned
+as a successful scrape.
 
 ### HiringCafe job search
 
