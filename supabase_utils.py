@@ -74,6 +74,20 @@ def get_jobright_credentials():
     return {"email": credentials["email"], "password": credentials["password"]}
 
 
+def get_ycombinator_credentials():
+    """Read the fixed YC secret through a service-role-only Vault function."""
+    try:
+        credentials = get_client().rpc("get_ycombinator_credentials", {}).execute().data
+    except Exception:
+        raise RuntimeError("Could not read Y Combinator credentials from Supabase Vault") from None
+    if not isinstance(credentials, dict) or not all(
+        isinstance(credentials.get(key), str) and credentials[key].strip()
+        for key in ("email", "password")
+    ):
+        raise RuntimeError("Y Combinator credentials in Supabase Vault are missing or invalid")
+    return {key: credentials[key] for key in ("email", "password")}
+
+
 def get_pending_jobs(source):
     jobs = []
     offset = 0

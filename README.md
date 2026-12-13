@@ -18,6 +18,34 @@ writing to the database or sending email:
 python -c "from scrapers.amazon import fetch_jobs; print(fetch_jobs())"
 ```
 
+### Y Combinator / Work at a Startup
+
+The regular run includes both supplied Operations searches for `Program Manager`
+and `Project Manager`, with full-time jobs, search-relevance ordering, and
+`usVisaNotRequired=true`. YC defines that visa filter as `none` or `possible`.
+No location, experience, or posting-age limit is added to these searches.
+
+Credentials are stored as `ycombinator_credentials` in Supabase Vault. Apply
+`migrations/004_ycombinator_vault.sql`; the backend-only
+`get_ycombinator_credentials` function requires `SUPABASE_SERVICE_ROLE_KEY`.
+The scraper follows YC's identifier/password and SSO flow, obtains the website's
+temporary search key, and uses its job-search index with the same filters.
+No paid search service or Firecrawl request is needed. Sessions remain in memory.
+Manual login challenges raise an error without logging credentials or responses.
+
+Search pages collect individual jobs rather than one result per company, so
+multiple matching openings at the same employer are retained. Both queries must
+complete, and overlapping job IDs are deduplicated. Jobs keep their real employer
+and YC posting link. The shared title filter applies before insertion and email
+delivery; YC keyword matching can also return jobs with unrelated titles.
+Monitoring and daily reports include the combined `ycombinator_site` source.
+
+To preview results without database job writes or emails:
+
+```bash
+python scrapers/ycombinator.py
+```
+
 ### NVIDIA job search
 
 NVIDIA uses Workday's public search endpoint with the saved filters and collects

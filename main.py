@@ -25,6 +25,7 @@ from scrapers.cisco import fetch_jobs as fetch_cisco_jobs
 from scrapers.google import fetch_jobs as fetch_google_jobs
 from scrapers.hiringcafe import fetch_jobs as fetch_hiringcafe_jobs
 from scrapers.jobright import fetch_jobs as fetch_jobright_jobs
+from scrapers.ycombinator import fetch_jobs as fetch_ycombinator_jobs
 from scrapers.insightglobal import fetch_jobs as fetch_insightglobal_jobs
 from scrapers.intelliswift import fetch_jobs as fetch_intelliswift_jobs
 from scrapers.nvidia import fetch_jobs as fetch_nvidia_jobs
@@ -41,6 +42,7 @@ SCRAPERS = [
     ("google_site", fetch_google_jobs),
     ("hiringcafe_site", fetch_hiringcafe_jobs),
     ("jobright_site", fetch_jobright_jobs),
+    ("ycombinator_site", fetch_ycombinator_jobs),
     ("insightglobal_site", fetch_insightglobal_jobs),
     ("intelliswift_site", fetch_intelliswift_jobs),
     ("nvidia_site", fetch_nvidia_jobs),
